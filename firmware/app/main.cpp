@@ -3,6 +3,8 @@
 // Hold A 1 s: learn the empty bay (10 s to step away). Hold B 1 s: teach the stop spot.
 // Tap A: print status and the distance map. Tap B: mute on/off.
 // Serial keys: s status, e learn empty, t teach stop, o rotate grid, m mute.
+// Sound and LED tests: 1 approach, 2 close, 3 stop, 4 too far, 5 parked, l LED.
+// The phone page (docs/index.html) sends the same letters over Bluetooth.
 #include <Arduino.h>
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
@@ -11,6 +13,7 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <vl53l8cx.h>
+#include "ble.h"
 #include "guide.h"
 #include "packet.h"
 #include "pins.h"
@@ -44,6 +47,14 @@ const Note PARKED_CHIRP[] = {{3200, 90}, {0, 60}, {2700, 90}, {0, 60}, {2000, 12
 const Note SAVED[] = {{1500, 90}, {2000, 90}, {2500, 90}, {3000, 90}, {3500, 150}};
 const Note FAULT[] = {{1000, 200}, {0, 150}, {1000, 200}, {0, 150}, {1000, 200}};
 const Note TICK[] = {{2700, 40}};
+const Note TEST_APPROACH[] = {{2700, 80}, {0, 720}, {2700, 80}, {0, 720}, {2700, 80}};
+const Note TEST_CLOSE[] = {{2700, 60}, {0, 340}, {2700, 60}, {0, 240}, {2700, 60}, {0, 140},
+                           {2700, 60}, {0, 80},  {2700, 60}, {0, 60},  {2700, 60}};
+const Note TEST_STOP[] = {{3200, 2000}};
+const Note TEST_TOO_FAR[] = {{3200, 100}, {2400, 100}, {3200, 100}, {2400, 100}, {3200, 100},
+                             {2400, 100}, {3200, 100}, {2400, 100}, {3200, 100}, {2400, 100}};
+uint32_t ledTestStarted = 0;
+bool ledTesting = false;
 
 const Note* tune = nullptr;
 int tuneLength = 0, tuneAt = 0;
@@ -107,6 +118,7 @@ void sound(uint32_t now) {
 }
 
 // ---- opener safety-beam line ----
+Beam beamNow = BEAM_DEAD;
 volatile uint32_t lastEdgeUs = 0;
 void IRAM_ATTR onOpenerEdge() { lastEdgeUs = micros(); }
 
@@ -116,12 +128,13 @@ void opener(uint32_t now) {
   static bool armed = false;
   uint32_t edge = lastEdgeUs;  // read before micros() so the age cannot go negative
   Beam beam = beamState(micros() - edge, digitalRead(PIN_OPENER_IN));
+  beamNow = beam;
   if (beam != last) {
-    Serial.printf("opener beam %s\n", beamName(beam));
+    say("opener beam %s", beamName(beam));
     if (last == BEAM_CLEAR && beam == BEAM_BROKEN) {  // F-7: a crossing arms for 60 s
       armed = true;
       armedAt = now;
-      Serial.println("doorway crossed: armed");
+      say("doorway crossed: armed");
     }
     last = beam;
   }
@@ -159,7 +172,7 @@ float teachReach = 0;
 
 void startTeach(Teach what) {
   if (what == TEACH_STOP && !haveBackground) {
-    Serial.println("Learn the empty bay first (hold A)");
+    say("Learn the empty bay first");
     play(FAULT);
     return;
   }
@@ -170,8 +183,8 @@ void startTeach(Teach what) {
   memset(teachSum, 0, sizeof(teachSum));
   memset(teachCount, 0, sizeof(teachCount));
   guide.reset();
-  Serial.printf("%s in %d s, step out of view\n",
-                what == TEACH_EMPTY ? "Learning empty bay" : "Teaching stop spot", COUNTDOWN_S);
+  say("%s in %d s, step out of view",
+      what == TEACH_EMPTY ? "Learning empty bay" : "Teaching stop spot", COUNTDOWN_S);
 }
 
 void teachFrame() {
@@ -194,18 +207,18 @@ void teachFrame() {
       background[z] = teachCount[z] ? teachSum[z] / teachCount[z] : 4000;
     prefs.putBytes("bg", background, sizeof(background));
     haveBackground = true;
-    Serial.printf("Saved empty bay. Typical distance %d mm\n", medianRange(background));
+    say("Saved empty bay. Typical distance %d mm", medianRange(background));
     play(SAVED);
   } else if (teachCarFrames > LEARN_FRAMES / 2) {
     guide.stopReach = teachReach / teachCarFrames;
     prefs.putFloat("stop", guide.stopReach);
-    Serial.printf("Saved stop spot at %.2f of 8 rows\n", guide.stopReach);
+    say("Saved stop spot at %.2f of 8 rows", guide.stopReach);
     if (guide.stopReach < 1 || guide.stopReach > 7)
-      Serial.println("WARNING: near the edge of the view, too far / approach may not work");
+      say("WARNING: stop spot is near the edge of the view");
     play(SAVED);
     guide.setParked();
   } else {
-    Serial.println("No car seen, stop spot not changed");
+    say("No car seen, stop spot not changed");
     play(FAULT);
   }
   teaching = TEACH_NONE;
@@ -235,13 +248,23 @@ void command(char key) {
     case 'm':
       muted = !muted;
       noTone(PIN_BUZZER);
-      Serial.println(muted ? "muted" : "sound on");
+      say(muted ? "muted" : "sound on");
       break;
     case 'o':
       rotation = (rotation + 1) & 3;
       prefs.putInt("rot", rotation);
       guide.reset();
-      Serial.printf("grid rotation %d\n", rotation * 90);
+      say("grid rotation %d", rotation * 90);
+      break;
+    case '1': play(TEST_APPROACH); break;
+    case '2': play(TEST_CLOSE); break;
+    case '3': play(TEST_STOP); break;
+    case '4': play(TEST_TOO_FAR); break;
+    case '5': play(PARKED_CHIRP); break;
+    case 'l':
+      ledTesting = true;
+      ledTestStarted = millis();
+      say("LED test: red, green, blue");
       break;
   }
 }
@@ -264,13 +287,13 @@ void readButtons(uint32_t now) {
       b.since = now;
     } else if (down && !b.held && now - b.since >= 1000) {
       b.held = true;
-      Serial.printf("button %s hold\n", b.pin == PIN_BTN1 ? "A" : "B");
+      say("button %s hold", b.pin == PIN_BTN1 ? "A" : "B");
       play(TICK);
       command(b.hold);
     } else if (!down && b.down && now - b.since >= 30) {
       b.down = false;
       if (!b.held) {
-        Serial.printf("button %s tap\n", b.pin == PIN_BTN1 ? "A" : "B");
+        say("button %s tap", b.pin == PIN_BTN1 ? "A" : "B");
         play(TICK);
         command(b.tap);
       }
@@ -285,6 +308,11 @@ void led(uint32_t now) {
   else if (!haveBackground) color = (now / 500) % 2 ? rgb.Color(60, 0, 0) : 0;
   else if (muted) color = rgb.Color(40, 30, 0);
   else if (guide.state != IDLE && guide.state != PARKED) color = rgb.Color(0, 0, 60);
+  if (ledTesting) {
+    uint32_t step = (now - ledTestStarted) / 1000;
+    if (step >= 3) ledTesting = false;
+    else color = rgb.Color(step == 0 ? 80 : 0, step == 1 ? 80 : 0, step == 2 ? 80 : 0);
+  }
   static uint32_t last = 0xFFFFFFFF;
   if (color != last) {
     last = color;
@@ -312,7 +340,7 @@ void report(uint32_t now) {
   bool guiding = guide.state != IDLE && guide.state != PARKED;
   bool changed = guide.state != last;
   if (changed) {
-    Serial.printf("-> %s (to go %.0f mm)\n", stateName(guide.state), guide.toGoMm);
+    say("-> %s (to go %.0f mm, reach %.2f)", stateName(guide.state), guide.toGoMm, scene.reach);
     if (guide.state == PARKED && !muted) play(PARKED_CHIRP);
     if (!guiding) noTone(PIN_BUZZER);
     last = guide.state;
@@ -329,6 +357,33 @@ void report(uint32_t now) {
     Serial.printf("%s: to go %.0f mm, reach %.2f, cols %d\n", stateName(guide.state), guide.toGoMm,
                   scene.reach, scene.cols);
   }
+}
+
+// ---- live data for the phone page ----
+void telemetry(uint32_t now) {
+  static uint32_t last = 0;
+  if (!bleConnected || now - last < 200) return;
+  last = now;
+  Telemetry t = {};
+  t.version = 1;
+  t.state = guide.state;
+  t.flags = (haveBackground ? 1 : 0) | (muted ? 2 : 0) | (teaching == TEACH_EMPTY ? 4 : 0) |
+            (teaching == TEACH_STOP ? 8 : 0);
+  t.beam = beamNow;
+  t.toGoMm = guide.toGoMm;
+  t.reach100 = scene.reach * 100;
+  t.stop100 = guide.stopReach * 100;
+  t.cols = scene.cols;
+  if (teaching != TEACH_NONE) {
+    long left = COUNTDOWN_S * 1000L - (long)(now - teachStarted);
+    t.countdown = left > 0 ? (left + 999) / 1000 : 0;
+  }
+  for (int r = 0; r < 8; r++)
+    for (int c = 0; c < 8; c++) {
+      int z = zoneIndex(r, c, rotation);
+      t.mm[r * 8 + c] = frame.ok[z] ? frame.mm[z] : -1;
+    }
+  bleSend(t);
 }
 
 // ---- sensor ----
@@ -391,6 +446,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(PIN_OPENER_IN), onOpenerEdge, CHANGE);
   loadSettings();
   startRadio();
+  bleStart(BAY == 1 ? "Parking Guide 1" : "Parking Guide 2");
 
   if (!startSensor()) {  // F-14: show the fault, then restart and try again
     Serial.println("FAULT: sensor did not start");
@@ -433,9 +489,11 @@ void loop() {
 
   readButtons(now);
   while (Serial.available()) command(Serial.read());
+  while (char key = bleCommand()) command(key);
   opener(now);
   report(now);
   sound(now);
   led(now);
+  telemetry(now);
   delay(2);
 }

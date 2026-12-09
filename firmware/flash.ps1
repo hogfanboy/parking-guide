@@ -7,7 +7,8 @@ param(
 
 $cli = (Get-Command arduino-cli -ErrorAction SilentlyContinue).Source
 if (-not $cli) { $cli = "$env:LOCALAPPDATA\Programs\arduino-cli\arduino-cli.exe" }
-$fqbn = "esp32:esp32:esp32c3:CDCOnBoot=cdc"
+# min_spiffs: the main firmware (Bluetooth + Wi-Fi) needs the 1.9 MB app space
+$fqbn = "esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs"
 
 $src = Join-Path $PSScriptRoot $(if ($Test -eq "app") { "app" } else { "tests\$Test" })
 if (-not (Test-Path $src)) { throw "No test folder $src" }

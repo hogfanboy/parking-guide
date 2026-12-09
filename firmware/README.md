@@ -83,6 +83,12 @@ Not yet checked: guiding with a real target, button teaching, the opener line.
 
 Limits of this first version:
 - The car's position comes from how many zones it covers, so the +/- 2 in goal is unproven until tried on a real car.
-- Not built yet: BLE phone page, Wi-Fi/OTA, left/right warning chirp, static-zone masks beyond the background.
+- Not built yet: phone settings and bay name, Wi-Fi/OTA, left/right warning chirp, static-zone masks beyond the background.
 - The sensor runs at 15 Hz all the time, over I2C at 400 kHz.
-- The program fills 84% of the default partition, so BLE and OTA will need a different partition scheme.
+- Built with the "Minimal SPIFFS" partition scheme (1.9 MB app); the program fills about 70%.
+
+## Phone test page (`../docs/index.html`)
+https://hogfanboy.github.io/parking-guide/ in Chrome (Android or PC; not iPhone). Tap Connect, pick "Parking Guide 1".
+Live 8x8 view, teach buttons, sound/LED tests, pass/fail test steps and a report to share.
+Close the page on one device before connecting from another. The link has no password yet.
+Checked: firmware starts with Bluetooth on, page layout with made-up data. Not yet checked: a real Bluetooth connection.

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parking Guide test page</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 16px system-ui, sans-serif; margin: 0 auto; max-width: 520px; padding: 12px; background: #111; color: #eee; }
+  h1 { font-size: 20px; margin: 4px 0 10px; }
+  h2 { font-size: 17px; margin: 22px 0 8px; }
+  button { font: inherit; padding: 11px 12px; border: 0; border-radius: 8px; background: #333; color: #eee; }
+  button:disabled { opacity: .4; }
+  .primary { background: #1565c0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .row > button { flex: 1 1 130px; }
+  #state { font-size: 34px; font-weight: 700; text-align: center; padding: 10px; border-radius: 10px; background: #222; }
+  #detail { text-align: center; color: #bbb; margin: 6px 0; }
+  #grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+  #grid div { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-size: 12px; background: #222; border-radius: 3px; }
+  .edge { text-align: center; color: #888; font-size: 13px; margin: 3px 0; }
+  .step { background: #1c1c1c; border-radius: 10px; padding: 10px; margin: 10px 0; border-left: 5px solid #444; }
+  .step.pass { border-color: #2e7d32; }
+  .step.fail { border-color: #c62828; }
+  .step p { margin: 6px 0; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px; border: 1px solid #444; background: #111; color: #eee; }
+  .on-pass { background: #2e7d32; }
+  .on-fail { background: #c62828; }
+  #log { background: #000; font: 12px ui-monospace, monospace; padding: 8px; height: 180px; overflow: auto; white-space: pre-wrap; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Parking Guide test page</h1>
+<button id="connect" class="primary" style="width:100%">Connect to the unit</button>
+<p id="link" class="edge">Not connected</p>
+
+<div id="state">-</div>
+<div id="detail"></div>
+<div class="edge">&#9650; this edge should face the garage door</div>
+<div id="grid"></div>
+<div class="edge">Numbers are inches from the sensor. Orange = closer than the empty bay.</div>
+
+<h2>Setup</h2>
+<div class="row">
+  <button data-cmd="e">Teach empty bay</button>
+  <button data-cmd="t">Teach stop spot</button>
+  <button data-cmd="o">Rotate view</button>
+  <button data-cmd="m">Mute on / off</button>
+</div>
+
+<h2>Sound and light</h2>
+<div class="row">
+  <button data-cmd="1">Approach</button>
+  <button data-cmd="2">Close</button>
+  <button data-cmd="3">Stop tone</button>
+  <button data-cmd="4">Too far</button>
+  <button data-cmd="5">Parked</button>
+  <button data-cmd="l">LED colors</button>
+</div>
+
+<h2>Tests</h2>
+<p class="edge">Do them in order. Tap Pass or Fail, add a note if something was odd.</p>
+<div id="steps"></div>
+
+<h2>Report</h2>
+<div class="row">
+  <button id="share" class="primary">Share report</button>
+  <button id="copy">Copy report</button>
+  <button id="clear">Start over</button>
+</div>
+<div id="log"></div>
+
+<script>
+const SERVICE = '7b1d0001-5f0a-4c2e-9d3a-2f6b8c4e9a10';
+const DATA = '7b1d0002-5f0a-4c2e-9d3a-2f6b8c4e9a10';
+const LOG = '7b1d0003-5f0a-4c2e-9d3a-2f6b8c4e9a10';
+const CMD = '7b1d0004-5f0a-4c2e-9d3a-2f6b8c4e9a10';
+const STATES = ['IDLE', 'APPROACH', 'CLOSE', 'STOP', 'TOO FAR', 'PARKED'];
+const COLORS = ['#222', '#1565c0', '#6a1b9a', '#c62828', '#e65100', '#2e7d32'];
+const BEAMS = ['clear', 'broken', 'not wired'];
+
+const STEPS = [
+  ['mount', 'Mount is safe', 'Run the door fully open and closed while watching. Nothing (door, rollers, trolley) may touch the case or cable.'],
+  ['link', 'Phone link', 'Stand or sit where you will be while testing. The picture above should keep updating.'],
+  ['aim', 'Aim and direction', 'Move something under the sensor from the garage door side. It should show up at the TOP of the picture. If not, tap Rotate view until it does.', 'o'],
+  ['empty', 'Teach empty bay', 'No car in the bay. Tap the button, then get out of view within 10 seconds. Wait for the rising chirp.', 'e'],
+  ['quiet', 'Empty bay stays quiet', 'Watch for one minute with the bay empty. The state should stay IDLE.'],
+  ['person', 'Person walking by', 'Walk through the bay. Ideally it stays IDLE.'],
+  ['teach', 'Teach stop spot', 'Park the car exactly where you want it. Tap the button, then get out of view. Wait for the rising chirp.', 't'],
+  ['leave', 'Backing out is quiet', 'Back the car out. No beeps while leaving, and the state returns to IDLE.'],
+  ['park1', 'Drive in, try 1', 'Drive in. Beeps speed up, steady tone at the spot, then three falling chirps. In the note, write how many inches off you ended.'],
+  ['park2', 'Drive in, try 2', 'Same again. Note the inches off.'],
+  ['park3', 'Drive in, try 3', 'Same again. Note the inches off.'],
+  ['loud', 'Loud enough', 'Sit in the car with the window up and tap the sound buttons (or listen while parking).', '2'],
+  ['sun', 'Bright door open', 'With the door open in daylight, the picture still shows steady numbers.']
+];
+const BUTTON_TEXT = { o: 'Rotate view', e: 'Teach empty bay', t: 'Teach stop spot', 2: 'Play Close sound' };
+
+const $ = id => document.getElementById(id);
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; }
+}
+let results = load('pg-results', {});
+let log = load('pg-log', []);
+let command = null, device = null, latest = null, writing = Promise.resolve();
+
+function save() {
+  localStorage.setItem('pg-results', JSON.stringify(results));
+  localStorage.setItem('pg-log', JSON.stringify(log.slice(-400)));
+}
+
+function addLog(text) {
+  log.push(new Date().toLocaleTimeString() + '  ' + text);
+  save();
+  showLog();
+}
+
+function showLog() {
+  $('log').textContent = log.slice(-100).join('\n');
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+const inches = mm => Math.round(mm / 25.4);
+
+for (let i = 0; i < 64; i++) $('grid').appendChild(document.createElement('div'));
+let empty = load('pg-empty', null);
+
+function parse(view) {
+  const t = {
+    state: view.getUint8(1), flags: view.getUint8(2), beam: view.getUint8(3),
+    toGo: view.getInt16(4, true), reach: view.getUint16(6, true) / 100,
+    stop: view.getUint16(8, true) / 100, cols: view.getUint8(10),
+    countdown: view.getUint8(11), mm: []
+  };
+  for (let i = 0; i < 64; i++) t.mm.push(view.getInt16(12 + i * 2, true));
+  return t;
+}
+
+function show(t) {
+  latest = t;
+  const teaching = t.flags & 12;
+  const guiding = t.state >= 1 && t.state <= 4;
+  $('state').textContent = teaching ? (t.countdown ? 'Step away: ' + t.countdown : 'Measuring...') : STATES[t.state];
+  $('state').style.background = teaching ? '#555' : COLORS[t.state];
+  $('detail').textContent =
+    (guiding ? `${(t.toGo / 25.4).toFixed(1)} in to go. ` : '') +
+    `Empty bay ${t.flags & 1 ? 'taught' : 'NOT taught'}. Opener ${BEAMS[t.beam]}.` +
+    (t.flags & 2 ? ' MUTED.' : '');
+  const cells = $('grid').children;
+  t.mm.forEach((mm, i) => {
+    cells[i].textContent = mm < 0 ? '-' : inches(mm);
+    // the page only knows the empty bay if it was taught while connected
+    const object = empty && mm >= 0 && empty[i] - mm >= 300;
+    cells[i].style.background = object ? '#e65100' : mm < 0 ? '#181818' : `hsl(210 40% ${Math.max(12, 45 - mm / 100)}%)`;
+  });
+}
+
+function onLog(text) {
+  addLog(text);
+  if (text.startsWith('Saved empty bay') && latest) {
+    empty = latest.mm.map(mm => mm < 0 ? 4000 : mm);
+    localStorage.setItem('pg-empty', JSON.stringify(empty));
+  }
+  if (text.startsWith('grid rotation')) {  // the stored picture no longer lines up
+    empty = null;
+    localStorage.removeItem('pg-empty');
+  }
+  if (text.startsWith('Saved stop spot')) addLog(snapshot());
+}
+
+function snapshot() {
+  if (!latest) return 'no live data';
+  const t = latest;
+  let s = `snapshot: ${STATES[t.state]}, to go ${t.toGo} mm, reach ${t.reach}, stop ${t.stop}, cols ${t.cols}, inches:`;
+  for (let r = 0; r < 8; r++)
+    s += '\n  ' + t.mm.slice(r * 8, r * 8 + 8).map(mm => String(mm < 0 ? '-' : inches(mm)).padStart(4)).join('');
+  return s;
+}
+
+function send(letter) {
+  if (!command) return;
+  writing = writing
+    .then(() => command.writeValueWithResponse(new TextEncoder().encode(letter)))
+    .catch(e => addLog('send failed: ' + e.message));
+}
+
+function setConnected(on, text) {
+  $('link').textContent = text;
+  $('connect').textContent = on ? 'Disconnect' : 'Connect to the unit';
+  document.querySelectorAll('[data-cmd]').forEach(b => b.disabled = !on);
+}
+
+$('connect').onclick = async () => {
+  if (device && device.gatt.connected) return device.gatt.disconnect();
+  if (!navigator.bluetooth) return setConnected(false, 'This browser has no Bluetooth. Use Chrome on Android or a PC.');
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+    setConnected(false, 'Connecting...');
+    device.ongattserverdisconnected = () => {
+      command = null;
+      setConnected(false, 'Disconnected. Tap Connect again.');
+      addLog('disconnected');
+    };
+    const service = await (await device.gatt.connect()).getPrimaryService(SERVICE);
+    const data = await service.getCharacteristic(DATA);
+    const text = await service.getCharacteristic(LOG);
+    command = await service.getCharacteristic(CMD);
+    data.addEventListener('characteristicvaluechanged', e => {
+      if (e.target.value.byteLength >= 140) show(parse(e.target.value));
+    });
+    text.addEventListener('characteristicvaluechanged', e => onLog(new TextDecoder().decode(e.target.value)));
+    await data.startNotifications();
+    await text.startNotifications();
+    setConnected(true, 'Connected to ' + device.name);
+    addLog('connected to ' + device.name);
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+  } catch (e) {
+    setConnected(false, 'Could not connect: ' + e.message);
+  }
+};
+
+function showSteps() {
+  $('steps').textContent = '';
+  STEPS.forEach(([id, title, help, cmd], n) => {
+    const r = results[id] || {};
+    const div = document.createElement('div');
+    div.className = 'step ' + (r.result || '');
+    div.innerHTML = `<b>${n + 1}. ${title}</b><p>${help}</p>` +
+      (cmd ? `<div class="row"><button data-cmd="${cmd}"${command ? '' : ' disabled'}>${BUTTON_TEXT[cmd]}</button></div>` : '') +
+      `<input placeholder="Note (optional)">` +
+      `<div class="row"><button class="${r.result === 'pass' ? 'on-pass' : ''}">Pass</button>` +
+      `<button class="${r.result === 'fail' ? 'on-fail' : ''}">Fail</button></div>`;
+    const note = div.querySelector('input');
+    note.value = r.note || '';
+    note.oninput = () => { results[id] = { ...results[id], note: note.value }; save(); };
+    const [pass, fail] = div.querySelectorAll('.row:last-child button');
+    const mark = result => {
+      results[id] = { result, note: note.value };
+      addLog(`TEST ${n + 1} ${title}: ${result.toUpperCase()} ${note.value}`);
+      if (result === 'fail') addLog(snapshot());
+      showSteps();
+    };
+    pass.onclick = () => mark('pass');
+    fail.onclick = () => mark('fail');
+    $('steps').appendChild(div);
+  });
+}
+
+document.addEventListener('click', e => {
+  const cmd = e.target.dataset && e.target.dataset.cmd;
+  if (cmd) send(cmd);
+});
+
+function report() {
+  const lines = ['Parking Guide test report ' + new Date().toLocaleString(), ''];
+  STEPS.forEach(([id, title], n) => {
+    const r = results[id] || {};
+    lines.push(`${n + 1}. ${title}: ${(r.result || 'not done').toUpperCase()}${r.note ? ' - ' + r.note : ''}`);
+  });
+  return lines.concat('', 'Log:', log.slice(-150)).join('\n');
+}
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(report());
+    addLog('report copied');
+  } catch (e) {
+    addLog('copy failed: ' + e.message);
+  }
+}
+$('copy').onclick = copy;
+$('share').onclick = () => navigator.share ? navigator.share({ text: report() }).catch(() => {}) : copy();
+$('clear').onclick = () => {
+  if (!confirm('Erase the test results and log on this phone?')) return;
+  results = {};
+  log = [];
+  save();
+  showLog();
+  showSteps();
+};
+
+showSteps();
+showLog();
+setConnected(false, 'Not connected');
+</script>
+</body>
+</html>
