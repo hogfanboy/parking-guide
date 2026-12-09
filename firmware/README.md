@@ -1,5 +1,8 @@
 # Bring-up tests
 
+Status: tests 1 to 7 passed on the real board. Still open: opener input with the LiftMaster connected,
+and the PlatformIO envs (built with arduino-cli only).
+
 One small sketch per test. Pins live in `include/pins.h`.
 
 Without PlatformIO, use arduino-cli (esp32 core, Adafruit NeoPixel) from `firmware/`:
@@ -27,15 +30,15 @@ Result: passed.
 Press A (GPIO4) and B (GPIO5): serial prints PRESS and RELEASE with the duration,
 and LONG PRESS after 0.8 s. A beeps and lights green, B beeps higher and lights blue,
 a long press turns red. Idle levels print every 5 s (1 = released).
-Result: presses and long press work. A and B were swapped in `pins.h`; fixed (not yet re-checked).
+Result: passed. A and B were swapped in `pins.h`; fixed and A re-checked.
 
 ## t3_buzzer
 Sweeps 500 to 4500 Hz, then plays far, near, close and STOP beep patterns. Button A replays.
-Result: runs; sound not yet judged by ear.
+Result: passed (sweep and patterns heard).
 
 ## t4_rgb
 Onboard RGB fades red, yellow, green, cyan, blue, magenta, white.
-Result: runs; colors not yet checked by eye.
+Result: passed (red, green, blue seen).
 
 ## t5_opener
 Prints OPENER_IN (GPIO20). HIGH with nothing connected, LOW when the optocoupler is on.
@@ -49,5 +52,4 @@ Result: passed. One device at 0x29, VL53L8CX (ID 0xF0, revision 0x0C), LPN works
 Needs the "STM32duino VL53L8CX" library (2.1.0). Ranges 8x8 zones at 15 Hz, prints frame rate,
 INT (GPIO0) rate, nearest distance and, every 5 s, the distance map.
 Beeps faster as something gets closer than 600 mm.
-Result: 15 frames/s and 15 INT/s. Distances read only 5 to 10 mm, so check for the protective
-film or anything covering the sensor; hand test still to do.
+Result: passed. 15 frames/s, 15 INT/s, 64/64 zones valid facing up, and the hand test beeps as expected. (With the sensor face down on the table it reads 5 to 10 mm.)
