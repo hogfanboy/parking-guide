@@ -60,7 +60,7 @@ Result: one board sends with no failures. Receiving and range are NOT tested (ne
 
 ## t9_logic
 Runs scripted sensor frames through `include/guide.h` and the opener line decoder.
-Result: 18 of 18 passed on the board.
+Result: 26 of 26 passed on the board (tilt-aware version).
 
 # Main firmware (`app/`)
 
@@ -80,7 +80,7 @@ LED: green idle, blue guiding, yellow muted, white blink teaching, red blink = e
 The unit sends `include/packet.h` over ESP-NOW while guiding.
 
 Checked on the board: starts after repeated resets, empty-bay calibration survives a reboot.
-Not yet checked: the tilt-aware version on the board (t9 not rerun after the change), a real car, the opener line.
+Not yet checked: a real car, the opener line.
 
 Limits of this first version:
 - The car's front edge is found from which zone sees it and that zone's angle (tilt-aware), so it moves in steps of one zone (about 4 to 10 in near a 30 degree tilt stop); the +/- 2 in goal is unproven until tried on a real car.
