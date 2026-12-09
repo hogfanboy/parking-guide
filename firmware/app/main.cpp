@@ -2,7 +2,7 @@
 //
 // Hold A 1 s: learn the empty bay (10 s to step away). Hold B 1 s: teach the stop spot.
 // Tap A: print status and the distance map. Tap B: mute on/off.
-// Serial keys: s status, e learn empty, t teach stop, o rotate grid, m mute.
+// Serial keys: + / - tilt toward the door in 5 degree steps, s status, e learn empty, t teach stop, o rotate grid, m mute.
 // Sound and LED tests: 1 approach, 2 close, 3 stop, 4 too far, 5 parked, l LED.
 // The phone page (docs/index.html) sends the same letters over Bluetooth.
 #include <Arduino.h>
@@ -36,6 +36,7 @@ Scene scene;
 int16_t background[64];
 bool haveBackground = false, muted = false, radioOk = false;
 int rotation = 0;
+int tiltDeg = 0;  // sensor tilt toward the door, degrees
 uint32_t lastFrameAt = 0;
 
 // ---- sound: a small non-blocking sequencer ----
@@ -145,7 +146,8 @@ void opener(uint32_t now) {
 void loadSettings() {
   prefs.begin("parking", false);
   haveBackground = prefs.getBytes("bg", background, sizeof(background)) == sizeof(background);
-  guide.stopReach = prefs.getFloat("stop", 5.0f);
+  guide.stopMm = prefs.getFloat("stopmm", 0);
+  tiltDeg = prefs.getInt("tilt", 0);
   rotation = prefs.getInt("rot", 0);
 }
 
@@ -168,7 +170,7 @@ uint32_t teachStarted = 0;
 int teachFrames = 0, teachCarFrames = 0;
 long teachSum[64];
 int teachCount[64];
-float teachReach = 0;
+float teachEdge = 0;
 
 void startTeach(Teach what) {
   if (what == TEACH_STOP && !haveBackground) {
@@ -179,7 +181,7 @@ void startTeach(Teach what) {
   teaching = what;
   teachStarted = millis();
   teachFrames = teachCarFrames = 0;
-  teachReach = 0;
+  teachEdge = 0;
   memset(teachSum, 0, sizeof(teachSum));
   memset(teachCount, 0, sizeof(teachCount));
   guide.reset();
@@ -197,7 +199,7 @@ void teachFrame() {
         teachCount[z]++;
       }
   } else if (scene.car) {
-    teachReach += scene.reach;
+    teachEdge += scene.edgeMm;
     teachCarFrames++;
   }
   if (teachFrames < LEARN_FRAMES) return;
@@ -210,10 +212,11 @@ void teachFrame() {
     say("Saved empty bay. Typical distance %d mm", medianRange(background));
     play(SAVED);
   } else if (teachCarFrames > LEARN_FRAMES / 2) {
-    guide.stopReach = teachReach / teachCarFrames;
-    prefs.putFloat("stop", guide.stopReach);
-    say("Saved stop spot at %.2f of 8 rows", guide.stopReach);
-    if (guide.stopReach < 1 || guide.stopReach > 7)
+    guide.stopMm = teachEdge / teachCarFrames;
+    prefs.putFloat("stopmm", guide.stopMm);
+    say("Saved stop spot: front edge %.0f mm from straight below, tilt %d deg", guide.stopMm, tiltDeg);
+    float h = scene.rangeMm;  // how far out the view reaches, for the warning below
+    if (fabsf(guide.stopMm) > h * 0.3f)
       say("WARNING: stop spot is near the edge of the view");
     play(SAVED);
     guide.setParked();
@@ -225,10 +228,10 @@ void teachFrame() {
 }
 
 void printStatus() {
-  Serial.printf("state %s, to go %.0f mm, zones %d, cols %d, reach %.2f (stop %.2f), "
+  Serial.printf("state %s, to go %.0f mm, zones %d, cols %d, edge %.0f mm (stop %.0f), tilt %d, "
                 "offset %.1f, rotation %d, empty bay %s, %s\n",
-                stateName(guide.state), guide.toGoMm, scene.zones, scene.cols, scene.reach,
-                guide.stopReach, scene.offset, rotation * 90,
+                stateName(guide.state), guide.toGoMm, scene.zones, scene.cols, scene.edgeMm,
+                guide.stopMm, tiltDeg, scene.offset, rotation * 90,
                 haveBackground ? "learned" : "NOT learned", muted ? "muted" : "sound on");
   for (int r = 0; r < 8; r++) {  // row 0 = door side
     for (int c = 0; c < 8; c++) {
@@ -255,6 +258,13 @@ void command(char key) {
       prefs.putInt("rot", rotation);
       guide.reset();
       say("grid rotation %d", rotation * 90);
+      break;
+    case '+':
+    case '-':
+      tiltDeg = constrain(tiltDeg + (key == '+' ? 5 : -5), -45, 60);
+      prefs.putInt("tilt", tiltDeg);
+      guide.reset();
+      say("tilt %d deg toward the door. Teach the stop spot again.", tiltDeg);
       break;
     case '1': play(TEST_APPROACH); break;
     case '2': play(TEST_CLOSE); break;
@@ -340,7 +350,7 @@ void report(uint32_t now) {
   bool guiding = guide.state != IDLE && guide.state != PARKED;
   bool changed = guide.state != last;
   if (changed) {
-    say("-> %s (to go %.0f mm, reach %.2f)", stateName(guide.state), guide.toGoMm, scene.reach);
+    say("-> %s (to go %.0f mm, edge %.0f)", stateName(guide.state), guide.toGoMm, scene.edgeMm);
     if (guide.state == PARKED && !muted) play(PARKED_CHIRP);
     if (!guiding) noTone(PIN_BUZZER);
     last = guide.state;
@@ -354,8 +364,8 @@ void report(uint32_t now) {
   }
   if (guiding && now - lastPrint >= 500) {
     lastPrint = now;
-    Serial.printf("%s: to go %.0f mm, reach %.2f, cols %d\n", stateName(guide.state), guide.toGoMm,
-                  scene.reach, scene.cols);
+    Serial.printf("%s: to go %.0f mm, edge %.0f, cols %d\n", stateName(guide.state), guide.toGoMm,
+                  scene.edgeMm, scene.cols);
   }
 }
 
@@ -371,8 +381,9 @@ void telemetry(uint32_t now) {
             (teaching == TEACH_STOP ? 8 : 0);
   t.beam = beamNow;
   t.toGoMm = guide.toGoMm;
-  t.reach100 = scene.reach * 100;
-  t.stop100 = guide.stopReach * 100;
+  t.edgeCm = scene.edgeMm / 10;
+  t.stopCm = guide.stopMm / 10;
+  t.tilt = tiltDeg;
   t.cols = scene.cols;
   if (teaching != TEACH_NONE) {
     long left = COUNTDOWN_S * 1000L - (long)(now - teachStarted);
@@ -459,9 +470,9 @@ void setup() {
     delay(30000);
     ESP.restart();
   }
-  Serial.printf("sensor ok, radio %s, opener %s, empty bay %s, stop %.2f rows\n",
+  Serial.printf("sensor ok, radio %s, opener %s, empty bay %s, stop edge %.0f mm, tilt %d\n",
                 radioOk ? "ok" : "FAILED", digitalRead(PIN_OPENER_IN) ? "HIGH" : "LOW",
-                haveBackground ? "learned" : "NOT learned (hold A)", guide.stopReach);
+                haveBackground ? "learned" : "NOT learned (hold A)", guide.stopMm, tiltDeg);
   play(BOOT);
   lastFrameAt = millis();
   enableLoopWDT();  // F-15
@@ -473,7 +484,7 @@ void loop() {
     lastFrameAt = now;
     static int bootFrames = 0;
     if (haveBackground) {
-      scene = analyze(frame, background, rotation);
+      scene = analyze(frame, background, rotation, tiltDeg);
       if (teaching == TEACH_NONE) {
         if (bootFrames < 5 && scene.car) guide.setParked();  // car was already here
         guide.update(scene, now);

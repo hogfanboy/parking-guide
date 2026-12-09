@@ -17,9 +17,10 @@
 struct __attribute__((packed)) Telemetry {
   uint8_t version, state, flags, beam;
   int16_t toGoMm;
-  uint16_t reach100, stop100;
+  int16_t edgeCm, stopCm;  // front edge and taught stop, toward the door from straight below
   uint8_t cols, countdown;
   int16_t mm[64];  // row 0 = door side, -1 = no reading
+  int8_t tilt;     // degrees toward the door
 };
 
 BLECharacteristic *bleData = nullptr, *bleLog = nullptr;

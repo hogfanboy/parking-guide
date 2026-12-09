@@ -28,7 +28,13 @@ struct Scene {
   float reach;    // rows covered, 0..8, averaged over those columns
   float rangeMm;  // mean distance to the car
   float offset;   // car centre minus view centre, in columns
+  float edgeMm;   // where the car's front edge is, measured toward the door from straight below
 };
+
+// Direction of grid row r, in degrees from straight down, positive toward the door.
+// tiltDeg is how far the whole sensor is tilted toward the door (negative = away).
+const float ZONE_DEG = 5.625f;
+inline float rowAngleDeg(int row, float tiltDeg) { return tiltDeg + (3.5f - row) * ZONE_DEG; }
 
 // Zone index of (row, col) with the grid turned by rotation * 90 degrees.
 // Row 0 is the side facing the door.
@@ -41,15 +47,20 @@ inline int zoneIndex(int row, int col, int rotation) {
   }
 }
 
-inline Scene analyze(const Frame& f, const int16_t* background, int rotation) {
+inline Scene analyze(const Frame& f, const int16_t* background, int rotation, float tiltDeg = 0) {
   int count[8] = {0};
   long sum[8] = {0};
+  int farthestRow[8];   // object zone farthest from the door, per column
+  float edge[8] = {0};  // its horizontal position toward the door, mm
   for (int c = 0; c < 8; c++) {
+    farthestRow[c] = -1;
     for (int r = 0; r < 8; r++) {
       int z = zoneIndex(r, c, rotation);
       if (f.ok[z] && background[z] - f.mm[z] >= OBJECT_MM) {
         count[c]++;
         sum[c] += f.mm[z];
+        farthestRow[c] = r;
+        edge[c] = f.mm[z] * sinf(rowAngleDeg(r, tiltDeg) * 0.0174533f);
       }
     }
   }
@@ -62,10 +73,11 @@ inline Scene analyze(const Frame& f, const int16_t* background, int rotation) {
       bestStart = c - run + 1;
     }
   }
-  Scene s = {false, 0, best, 0, 0, 0};
+  Scene s = {false, 0, best, 0, 0, 0, 0};
   long total = 0;
-  float weighted = 0;
+  float weighted = 0, edges[8];
   for (int c = bestStart; c < bestStart + best; c++) {
+    edges[c - bestStart] = edge[c];
     s.zones += count[c];
     total += sum[c];
     weighted += c * count[c];
@@ -75,6 +87,13 @@ inline Scene analyze(const Frame& f, const int16_t* background, int rotation) {
   s.reach = (float)s.zones / best;
   s.rangeMm = (float)total / s.zones;
   s.offset = weighted / s.zones - 3.5f;
+  for (int i = 1; i < best; i++)  // median of the columns' edges
+    for (int j = i; j > 0 && edges[j - 1] > edges[j]; j--) {
+      float t = edges[j];
+      edges[j] = edges[j - 1];
+      edges[j - 1] = t;
+    }
+  s.edgeMm = edges[best / 2];
   return s;
 }
 
@@ -97,7 +116,7 @@ inline State zoneFor(float toGoMm) {
 
 class Guide {
  public:
-  float stopReach = 5.0f;  // taught rows covered when parked correctly
+  float stopMm = 0;  // taught front-edge position (toward the door from straight below)
   State state = IDLE;
   float toGoMm = 0;
 
@@ -105,7 +124,7 @@ class Guide {
     state = IDLE;
     seen = gone = filled = next = 0;
     stopSince = changedAt = 0;
-    lastReach = 0;
+    lastEdge = 0;
   }
 
   // A car already there at power-up has parked: stay quiet.
@@ -118,7 +137,7 @@ class Guide {
       return state;
     }
     gone = 0;
-    history[next] = s.reach;
+    history[next] = s.edgeMm;
     next = (next + 1) % 5;
     if (filled < 5) filled++;
     if (state == PARKED) return state;  // F-10, F-12: silent until the car leaves
@@ -126,10 +145,10 @@ class Guide {
     if (state == IDLE) {
       if (++seen < FRAMES_TO_START) return state;
       changedAt = now;
-      lastReach = median();
+      lastEdge = median();
     }
-    float reach = median();
-    toGoMm = (stopReach - reach) * zonePitchMm(s.rangeMm);
+    float edge = median();
+    toGoMm = edge - stopMm;  // the car drives away from the door, so the edge position falls
 
     State want = zoneFor(toGoMm);
     // hysteresis: keep the current zone while still within HYSTERESIS_MM of it
@@ -139,8 +158,8 @@ class Guide {
     if (want == STOP && state != STOP) stopSince = now;
     state = want;
 
-    if (fabsf(reach - lastReach) > 0.25f) {
-      lastReach = reach;
+    if (fabsf(edge - lastEdge) > 40) {
+      lastEdge = edge;
       changedAt = now;
     }
     if (state == STOP && now - stopSince >= PARKED_AFTER_MS) state = PARKED;
@@ -150,7 +169,7 @@ class Guide {
 
  private:
   float history[5] = {0};
-  float lastReach = 0;
+  float lastEdge = 0;
   int seen = 0, gone = 0, filled = 0, next = 0;
   uint32_t stopSince = 0, changedAt = 0;
 

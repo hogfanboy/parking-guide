@@ -72,17 +72,18 @@ Result: 18 of 18 passed on the board.
 | Hold B 1 s (serial `t`) | Teach the stop spot after 10 s; saved in flash |
 | Tap A (serial `s`) | Print state and the 8x8 distance map |
 | Tap B (serial `m`) | Mute on/off |
-| Serial `o` | Turn the grid 90 degrees (row 0 must face the door) |
+| Serial o | Turn the grid 90 degrees until row 0 faces the door (the unit needs to know which end is the door) |
+| Serial + / - | Tilt toward the door in 5 degree steps (set it to the real tilt, then teach the stop spot again) |
 
 States: idle, approach, close, STOP, TOO FAR, parked. Sounds follow FSD section 7.
 LED: green idle, blue guiding, yellow muted, white blink teaching, red blink = empty bay not learned.
 The unit sends `include/packet.h` over ESP-NOW while guiding.
 
 Checked on the board: starts after repeated resets, empty-bay calibration survives a reboot.
-Not yet checked: guiding with a real target, button teaching, the opener line.
+Not yet checked: the tilt-aware version on the board (t9 not rerun after the change), a real car, the opener line.
 
 Limits of this first version:
-- The car's position comes from how many zones it covers, so the +/- 2 in goal is unproven until tried on a real car.
+- The car's front edge is found from which zone sees it and that zone's angle (tilt-aware), so it moves in steps of one zone (about 4 to 10 in near a 30 degree tilt stop); the +/- 2 in goal is unproven until tried on a real car.
 - Not built yet: phone settings and bay name, Wi-Fi/OTA, left/right warning chirp, static-zone masks beyond the background.
 - The sensor runs at 15 Hz all the time, over I2C at 400 kHz.
 - Built with the "Minimal SPIFFS" partition scheme (1.9 MB app); the program fills about 70%.
