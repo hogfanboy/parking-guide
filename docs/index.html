@@ -36,9 +36,14 @@
 
 <div id="state">-</div>
 <div id="detail"></div>
-<div class="edge">&#9650; this edge should face the garage door</div>
+<div class="edge" id="doorTop">&#9650; DOOR side</div>
 <div id="grid"></div>
-<div class="edge">Numbers are inches from the sensor. Orange = closer than the empty bay.</div>
+<div class="edge" id="doorBottom"></div>
+<div class="edge">A floor plan seen from above. Face the garage door from inside: your left is the left of the picture. Numbers are inches from the sensor; orange = closer than the empty bay.</div>
+<div class="row">
+  <button id="flipud">Flip up / down</button>
+  <button id="fliplr">Flip left / right</button>
+</div>
 
 <h2>Setup</h2>
 <div class="row">
@@ -82,10 +87,10 @@ const BEAMS = ['clear', 'broken', 'not wired'];
 const STEPS = [
   ['mount', 'Mount is safe', 'Run the door fully open and closed while watching. Nothing (door, rollers, trolley) may touch the case or cable.'],
   ['link', 'Phone link', 'Stand or sit where you will be while testing. The picture above should keep updating.'],
-  ['aim', 'Aim and direction', 'Move something under the sensor from the garage door side. It should show up at the TOP of the picture. If not, tap Rotate view until it does.', 'o'],
+  ['aim', 'Aim and direction', 'The sensor only sees a patch of floor about 7 feet across, so stay within 3 feet of it. (1) Walk back and forth between the door and the back wall under the sensor: the orange should move UP and DOWN the picture, not sideways. If it moves sideways, tap Rotate view. (2) The door side should be at the top; if it is at the bottom, tap Flip up / down. (3) Face the door: your left should be the left of the picture; if not, tap Flip left / right.', 'o'],
   ['empty', 'Teach empty bay', 'No car in the bay. Tap the button, then get out of view within 10 seconds. Wait for the rising chirp.', 'e'],
   ['quiet', 'Empty bay stays quiet', 'Watch for one minute with the bay empty. The state should stay IDLE.'],
-  ['person', 'Person walking by', 'Walk through the bay. Ideally it stays IDLE.'],
+  ['person', 'Person walking by', 'Walk across and along under the sensor. Ideally it stays IDLE or only blips. Say in the note what it did.'],
   ['teach', 'Teach stop spot', 'Park the car exactly where you want it. Tap the button, then get out of view. Wait for the rising chirp.', 't'],
   ['leave', 'Backing out is quiet', 'Back the car out. No beeps while leaving, and the state returns to IDLE.'],
   ['park1', 'Drive in, try 1', 'Drive in. Beeps speed up, steady tone at the spot, then three falling chirps. In the note, write how many inches off you ended.'],
@@ -100,6 +105,7 @@ const $ = id => document.getElementById(id);
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; }
 }
+let flips = load('pg-flips', { ud: false, lr: false });  // display only; the unit's logic does not care
 let results = load('pg-results', {});
 let log = load('pg-log', []);
 let command = null, device = null, latest = null, writing = Promise.resolve();
@@ -147,12 +153,14 @@ function show(t) {
     `Empty bay ${t.flags & 1 ? 'taught' : 'NOT taught'}. Opener ${BEAMS[t.beam]}.` +
     (t.flags & 2 ? ' MUTED.' : '');
   const cells = $('grid').children;
-  t.mm.forEach((mm, i) => {
-    cells[i].textContent = mm < 0 ? '-' : inches(mm);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const i = (flips.ud ? 7 - r : r) * 8 + (flips.lr ? 7 - c : c);  // picture cell -> sensor zone
+    const mm = t.mm[i], cell = cells[r * 8 + c];
+    cell.textContent = mm < 0 ? '-' : inches(mm);
     // the page only knows the empty bay if it was taught while connected
     const object = empty && mm >= 0 && empty[i] - mm >= 300;
-    cells[i].style.background = object ? '#e65100' : mm < 0 ? '#181818' : `hsl(210 40% ${Math.max(12, 45 - mm / 100)}%)`;
-  });
+    cell.style.background = object ? '#e65100' : mm < 0 ? '#181818' : `hsl(210 40% ${Math.max(12, 45 - mm / 100)}%)`;
+  }
 }
 
 function onLog(text) {
@@ -171,7 +179,7 @@ function onLog(text) {
 function snapshot() {
   if (!latest) return 'no live data';
   const t = latest;
-  let s = `snapshot: ${STATES[t.state]}, to go ${t.toGo} mm, reach ${t.reach}, stop ${t.stop}, cols ${t.cols}, inches:`;
+  let s = `snapshot (picture flipped up/down ${flips.ud}, left/right ${flips.lr}; numbers below are not flipped): ${STATES[t.state]}, to go ${t.toGo} mm, reach ${t.reach}, stop ${t.stop}, cols ${t.cols}, inches:`;
   for (let r = 0; r < 8; r++)
     s += '\n  ' + t.mm.slice(r * 8, r * 8 + 8).map(mm => String(mm < 0 ? '-' : inches(mm)).padStart(4)).join('');
   return s;
@@ -246,6 +254,17 @@ function showSteps() {
   });
 }
 
+function showFlips() {
+  $('doorTop').textContent = flips.ud ? '' : '▲ DOOR side';
+  $('doorBottom').textContent = flips.ud ? '▼ DOOR side' : '';
+  $('flipud').style.background = flips.ud ? '#1565c0' : '';
+  $('fliplr').style.background = flips.lr ? '#1565c0' : '';
+  localStorage.setItem('pg-flips', JSON.stringify(flips));
+  if (latest) show(latest);
+}
+$('flipud').onclick = () => { flips.ud = !flips.ud; addLog('picture flipped up/down: ' + flips.ud); showFlips(); };
+$('fliplr').onclick = () => { flips.lr = !flips.lr; addLog('picture flipped left/right: ' + flips.lr); showFlips(); };
+
 document.addEventListener('click', e => {
   const cmd = e.target.dataset && e.target.dataset.cmd;
   if (cmd) send(cmd);
@@ -281,6 +300,7 @@ $('clear').onclick = () => {
 
 showSteps();
 showLog();
+showFlips();
 setConnected(false, 'Not connected');
 </script>
 </body>
