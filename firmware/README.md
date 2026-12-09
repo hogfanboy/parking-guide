@@ -53,3 +53,36 @@ Needs the "STM32duino VL53L8CX" library (2.1.0). Ranges 8x8 zones at 15 Hz, prin
 INT (GPIO0) rate, nearest distance and, every 5 s, the distance map.
 Beeps faster as something gets closer than 600 mm.
 Result: passed. 15 frames/s, 15 INT/s, 64/64 zones valid facing up, and the hand test beeps as expected. (With the sensor face down on the table it reads 5 to 10 mm.)
+
+## t8_espnow
+Broadcasts 10 packets a second on channel 1 and counts what it receives. Flash two boards to test range.
+Result: one board sends with no failures. Receiving and range are NOT tested (needs a second ESP32).
+
+## t9_logic
+Runs scripted sensor frames through `include/guide.h` and the opener line decoder.
+Result: 18 of 18 passed on the board.
+
+# Main firmware (`app/`)
+
+    .\flash.ps1 app -Port COM8
+
+| Control | Does |
+|---|---|
+| Hold A 1 s (serial `e`) | Learn the empty bay after 10 s; saved in flash |
+| Hold B 1 s (serial `t`) | Teach the stop spot after 10 s; saved in flash |
+| Tap A (serial `s`) | Print state and the 8x8 distance map |
+| Tap B (serial `m`) | Mute on/off |
+| Serial `o` | Turn the grid 90 degrees (row 0 must face the door) |
+
+States: idle, approach, close, STOP, TOO FAR, parked. Sounds follow FSD section 7.
+LED: green idle, blue guiding, yellow muted, white blink teaching, red blink = empty bay not learned.
+The unit sends `include/packet.h` over ESP-NOW while guiding.
+
+Checked on the board: starts after repeated resets, empty-bay calibration survives a reboot.
+Not yet checked: guiding with a real target, button teaching, the opener line.
+
+Limits of this first version:
+- The car's position comes from how many zones it covers, so the +/- 2 in goal is unproven until tried on a real car.
+- Not built yet: BLE phone page, Wi-Fi/OTA, left/right warning chirp, static-zone masks beyond the background.
+- The sensor runs at 15 Hz all the time, over I2C at 400 kHz.
+- The program fills 84% of the default partition, so BLE and OTA will need a different partition scheme.
