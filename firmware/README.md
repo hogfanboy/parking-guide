@@ -83,13 +83,28 @@ Checked on the board: starts after repeated resets, empty-bay calibration surviv
 Not yet checked: a real car, the opener line.
 
 Limits of this first version:
-- The car's front edge is found from which zone sees it and that zone's angle (tilt-aware), so it moves in steps of one zone (about 4 to 10 in near a 30 degree tilt stop); the +/- 2 in goal is unproven until tried on a real car.
+- The car's front edge is found from which zone sees it and that zone's angle (tilt-aware), so it moves in steps of one zone (about 4 to 10 in near a 30 degree tilt stop); first real-car tries repeated well (see the garage test below), but the +/- 2 in goal has not been tape measured.
 - Not built yet: phone settings and bay name, Wi-Fi/OTA, left/right warning chirp, static-zone masks beyond the background.
 - The sensor runs at 15 Hz all the time, over I2C at 400 kHz.
 - Built with the "Minimal SPIFFS" partition scheme (1.9 MB app); the program fills about 70%.
+
+## Garage test, 2026-12-09
+
+Ceiling mount, 30 degree tilt toward the door, real car. 13 of 14 page tests passed.
+
+- Three drive-ins ended "parked" within 3 mm of the taught spot, as read by the sensor (not tape measured).
+- Guidance starts about 2.1 m (7 ft) before the stop spot, as the windshield enters the garage.
+- Empty bay stays quiet, backing out is quiet, works with the door open in daylight. A person walking by blips.
+- FAIL: the buzzer cannot be heard. A light is needed.
+
+## Plan: light alert (not built yet)
+
+1. WS2812B 5 V strip wired to the main unit (5 V, GND, data on GPIO6), placed where the driver sees it. Green approach, yellow close, red stop, flashing red too far.
+2. Later, if the wire is a nuisance: a second ESP32 drives the strip and listens to the ESP-NOW packet the unit already sends (include/packet.h).
+3. Stopgap with no new parts: a full-screen color view on the phone page.
 
 ## Phone test page (`../docs/index.html`)
 https://hogfanboy.github.io/parking-guide/ in Chrome (Android or PC; not iPhone). Tap Connect, pick "Parking Guide 1".
 Live 8x8 view, teach buttons, sound/LED tests, pass/fail test steps and a report to share.
 Close the page on one device before connecting from another. The link has no password yet.
-Checked: firmware starts with Bluetooth on, page layout with made-up data. Not yet checked: a real Bluetooth connection.
+Checked: firmware starts with Bluetooth on, page layout with made-up data. Bluetooth confirmed in the garage test.
