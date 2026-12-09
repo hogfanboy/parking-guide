@@ -1,32 +1,32 @@
-// Test 1: hello / power check + first pixel blink.
+// Test 1: hello / power check + onboard RGB blink + buzzer beep.
 #include <Arduino.h>
 #include <Adafruit_NeoPixel.h>
 #include "pins.h"
 
-#define NUM_PIXELS 1  // only the first pixel is lit
-
-Adafruit_NeoPixel strip(NUM_PIXELS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
+Adafruit_NeoPixel rgb(1, PIN_ONBOARD_RGB, NEO_GRB + NEO_KHZ800);
 
 void setup() {
   Serial.begin(115200);
   delay(1500);  // let USB serial enumerate
   Serial.println("Parking guide test 1: hello");
   Serial.printf("Chip: %s rev %d, %d MHz\n", ESP.getChipModel(), ESP.getChipRevision(), ESP.getCpuFreqMHz());
-  Serial.printf("LED_DATA on GPIO%d\n", PIN_LED_DATA);
-  strip.begin();
-  strip.setBrightness(40);
+  Serial.printf("Onboard RGB on GPIO%d, buzzer on GPIO%d\n", PIN_ONBOARD_RGB, PIN_BUZZER);
+  rgb.begin();
+  rgb.setBrightness(40);
+  pinMode(PIN_BUZZER, OUTPUT);
 }
 
 void loop() {
   static uint32_t n = 0;
   const uint32_t colors[] = {0xFF0000, 0x00FF00, 0x0000FF};
   const char* names[] = {"red", "green", "blue"};
-  strip.setPixelColor(0, colors[n % 3]);
-  strip.show();
-  Serial.printf("[%lu s] pixel %s\n", millis() / 1000, names[n % 3]);
+  rgb.setPixelColor(0, colors[n % 3]);
+  rgb.show();
+  tone(PIN_BUZZER, 2000, 100);  // short beep with each color
+  Serial.printf("[%lu s] RGB %s + beep\n", millis() / 1000, names[n % 3]);
   delay(500);
-  strip.setPixelColor(0, 0);
-  strip.show();
+  rgb.setPixelColor(0, 0);
+  rgb.show();
   delay(500);
   n++;
 }

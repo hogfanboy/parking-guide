@@ -11,5 +11,7 @@ If upload fails, hold BOOT, tap RESET, release BOOT, and retry.
 
 ## t1_hello
 Expect: serial prints a hello line, chip info, then a line every second.
-The first LED pixel blinks red, green, blue (0.5 s on, 0.5 s off).
-No blink? Check 5 V/GND on the strip and that data is on GPIO6.
+The onboard RGB LED (GPIO10) blinks red, green, blue (0.5 s on, 0.5 s off)
+and the buzzer gives a short 2 kHz beep each time it lights.
+No external LED strip is needed; the strip test (t4) will target the onboard RGB until a strip is available.
+No beep? Check the buzzer is on GPIO7 (via its transistor) and is a passive type.

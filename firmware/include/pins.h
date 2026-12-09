@@ -9,3 +9,4 @@
 #define PIN_LED_DATA  6   // addressable LED strip data
 #define PIN_BUZZER    7   // passive buzzer (via transistor)
 #define PIN_OPENER_IN 20  // garage opener optocoupler input
+#define PIN_ONBOARD_RGB 10 // ESP32-C3 Zero onboard WS2812 RGB LED
