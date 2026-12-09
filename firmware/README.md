@@ -24,10 +24,10 @@ No beep? Check the buzzer is on GPIO7 (via its transistor) and is a passive type
 Result: passed.
 
 ## t2_buttons
-Press A (GPIO5) and B (GPIO4): serial prints PRESS and RELEASE with the duration,
+Press A (GPIO4) and B (GPIO5): serial prints PRESS and RELEASE with the duration,
 and LONG PRESS after 0.8 s. A beeps and lights green, B beeps higher and lights blue,
 a long press turns red. Idle levels print every 5 s (1 = released).
-Result: idle levels correct; presses not yet checked.
+Result: presses and long press work. A and B were swapped in `pins.h`; fixed (not yet re-checked).
 
 ## t3_buzzer
 Sweeps 500 to 4500 Hz, then plays far, near, close and STOP beep patterns. Button A replays.
@@ -44,3 +44,10 @@ Result: passed for idle (HIGH, no changes). Not tested with the opener.
 ## t6_i2cscan
 Scans I2C (SDA GPIO3, SCL GPIO2), reads the sensor ID and checks LPN (GPIO1).
 Result: passed. One device at 0x29, VL53L8CX (ID 0xF0, revision 0x0C), LPN works.
+
+## t7_tof
+Needs the "STM32duino VL53L8CX" library (2.1.0). Ranges 8x8 zones at 15 Hz, prints frame rate,
+INT (GPIO0) rate, nearest distance and, every 5 s, the distance map.
+Beeps faster as something gets closer than 600 mm.
+Result: 15 frames/s and 15 INT/s. Distances read only 5 to 10 mm, so check for the protective
+film or anything covering the sensor; hand test still to do.
