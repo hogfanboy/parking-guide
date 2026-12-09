@@ -72,8 +72,8 @@ Result: 26 of 26 passed on the board (tilt-aware version).
 | Hold B 1 s (serial `t`) | Teach the stop spot after 10 s; saved in flash |
 | Tap A (serial `s`) | Print state and the 8x8 distance map |
 | Tap B (serial `m`) | Mute on/off |
-| Serial o | Turn the grid 90 degrees until row 0 faces the door (the unit needs to know which end is the door) |
-| Serial + / - | Tilt toward the door in 5 degree steps (set it to the real tilt, then teach the stop spot again) |
+| Serial `o` | Turn the grid 90 degrees until row 0 is the door end (the phone page shows this end at the bottom; its "Picture is upside down" button sends `o` twice) |
+| Serial `+` / `-` | Tilt toward the door in 5 degree steps (set it to the real tilt, then teach the stop spot again) |
 
 States: idle, approach, close, STOP, TOO FAR, parked. Sounds follow FSD section 7.
 LED: green idle, blue guiding, yellow muted, white blink teaching, red blink = empty bay not learned.

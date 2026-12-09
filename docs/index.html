@@ -36,18 +36,20 @@
 
 <div id="state">-</div>
 <div id="detail"></div>
-<div class="edge" id="doorTop">TOP of the grid = garage DOOR. Walking from the door to the back should move DOWN. If it moves up, tap Rotate view twice.</div>
+<div class="edge">&#9650; Back of the garage</div>
 <div id="grid"></div>
-<div class="edge">BOTTOM of the grid = back of the garage. Numbers are inches from the sensor; orange = closer than the empty bay.</div>
+<div class="edge"><b>&#9660; Garage door</b></div>
+<div class="edge">Your view as you drive in: the car moves UP. Numbers are inches from the sensor; orange = closer than the empty bay.</div>
 <div class="row">
-  <button id="fliplr">Flip left / right (picture only)</button>
+  <button data-cmd="oo">Picture is upside down</button>
+  <button id="fliplr">Left and right are swapped</button>
 </div>
 
 <h2>Setup</h2>
 <div class="row">
   <button data-cmd="e">Teach empty bay</button>
   <button data-cmd="t">Teach stop spot</button>
-  <button data-cmd="o">Rotate view</button>
+  <button data-cmd="o">Car moves sideways</button>
   <button data-cmd="+">Tilt +5° toward door</button>
   <button data-cmd="-">Tilt −5°</button>
   <button data-cmd="m">Mute on / off</button>
@@ -87,7 +89,7 @@ const BEAMS = ['clear', 'broken', 'not wired'];
 const STEPS = [
   ['mount', 'Mount is safe', 'Run the door fully open and closed while watching. Nothing (door, rollers, trolley) may touch the case or cable.'],
   ['link', 'Phone link', 'Stand or sit where you will be while testing. The picture above should keep updating.'],
-  ['aim', 'Aim and direction', 'The sensor only sees a patch of floor about 7 feet across, so stay within 3 feet of it. (1) Walk back and forth between the door and the back wall under the sensor: the orange should move UP and DOWN the picture, not sideways. If it moves sideways, tap Rotate view. (2) Keep tapping Rotate view until the DOOR side of the garage is at the TOP, because the unit needs to know which end is the door. (3) Face the door: your left should be the left of the picture; if not, tap Flip left / right (picture only).', 'o'],
+  ['aim', 'Picture matches what you see', 'Walk in from the garage door under the sensor. The orange should move UP the picture, on the same side as you. If it moves down, tap Picture is upside down. If it moves sideways, tap Car moves sideways. If it is on the wrong side, tap Left and right are swapped.', 'oo'],
   ['empty', 'Teach empty bay', 'No car in the bay. Tap the button, then get out of view within 10 seconds. Wait for the rising chirp.', 'e'],
   ['quiet', 'Empty bay stays quiet', 'Watch for one minute with the bay empty. The state should stay IDLE.'],
   ['person', 'Person walking by', 'Walk across and along under the sensor. Ideally it stays IDLE or only blips. Say in the note what it did.'],
@@ -100,7 +102,7 @@ const STEPS = [
   ['loud', 'Loud enough', 'Sit in the car with the window up and tap the sound buttons (or listen while parking).', '2'],
   ['sun', 'Bright door open', 'With the door open in daylight, the picture still shows steady numbers.']
 ];
-const BUTTON_TEXT = { o: 'Rotate view', e: 'Teach empty bay', t: 'Teach stop spot', 2: 'Play Close sound', '+': 'Tilt +5° toward door' };
+const BUTTON_TEXT = { oo: 'Picture is upside down', e: 'Teach empty bay', t: 'Teach stop spot', 2: 'Play Close sound', '+': 'Tilt +5° toward door' };
 
 const $ = id => document.getElementById(id);
 function load(key, fallback) {
@@ -109,7 +111,7 @@ function load(key, fallback) {
 let flips = load('pg-flips', { lr: false });  // display only; the unit's logic does not care
 let results = load('pg-results', {});
 let log = load('pg-log', []);
-let command = null, device = null, latest = null, writing = Promise.resolve();
+let command = null, device = null, latest = null, writing = Promise.resolve(), halfTurn = 0;
 
 function save() {
   localStorage.setItem('pg-results', JSON.stringify(results));
@@ -156,7 +158,8 @@ function show(t) {
     (t.flags & 2 ? ' MUTED.' : '');
   const cells = $('grid').children;
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-    const i = r * 8 + (flips.lr ? 7 - c : c);  // picture cell -> sensor zone
+    // The unit counts rows from the door; the picture puts the door at the bottom.
+    const i = (7 - r) * 8 + (flips.lr ? c : 7 - c);  // picture cell -> unit zone
     const mm = t.mm[i], cell = cells[r * 8 + c];
     cell.textContent = mm < 0 ? '-' : inches(mm);
     // the page only knows the empty bay if it was taught while connected
@@ -171,9 +174,16 @@ function onLog(text) {
     empty = latest.mm.map(mm => mm < 0 ? 4000 : mm);
     localStorage.setItem('pg-empty', JSON.stringify(empty));
   }
-  if (text.startsWith('grid rotation')) {  // the stored picture no longer lines up
-    empty = null;
-    localStorage.removeItem('pg-empty');
+  if (text.startsWith('grid rotation')) {
+    if (halfTurn) {  // a half turn: turn the remembered empty bay around too
+      if (--halfTurn === 0 && empty) {
+        empty.reverse();
+        localStorage.setItem('pg-empty', JSON.stringify(empty));
+      }
+    } else {  // quarter turn: the remembered picture no longer lines up
+      empty = null;
+      localStorage.removeItem('pg-empty');
+    }
   }
   if (text.startsWith('Saved stop spot')) addLog(snapshot());
 }
@@ -265,6 +275,7 @@ $('fliplr').onclick = () => { flips.lr = !flips.lr; addLog('picture flipped left
 
 document.addEventListener('click', e => {
   const cmd = e.target.dataset && e.target.dataset.cmd;
+  if (cmd === 'oo') halfTurn = 2;
   if (cmd) send(cmd);
 });
 
