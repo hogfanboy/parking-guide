@@ -8,3 +8,4 @@
 - Phone page: PIN or pairing so strangers in range cannot connect.
 - Phone page: settings (tones, zone limits, volume, bay name) and ESP Web Tools install button.
 - Zone-edge interpolation if row-level stopping accuracy is not good enough on the real car.
+- Mount tilt setting (10 deg away from the wall) so zone sizes are corrected, and a manual zone mask on the phone page.
